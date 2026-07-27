@@ -350,7 +350,38 @@ from known values to avoid a dependency cycle) and survives applies.
 **Lesson:** any IAM change made outside IaC on a Terraform-managed resource is temporary, and
 its eventual failure will surface somewhere unrelated.
 
-## 14. Not tested
+## 14. Toggling IAM auth on an EXISTING cluster (`scripts/test_enable_iam_auth_modify.py`)
+
+Retrofitting IAM auth onto a database that is already serving traffic is a different
+question from building one with the flag on. Measured by disabling and re-enabling it on the
+live cluster with `ApplyImmediately=True`, while holding a connection open across both.
+
+| Observation | Result |
+|---|---|
+| Cluster status during the change | `configuring-iam-database-auth` (a dedicated online status) |
+| Reboot / unavailable / failover | **None observed** |
+| Connection held open across both toggles | **Survived the entire cycle** |
+| Time until **disable** took effect | **132.9 s** |
+| Time until **enable** took effect | **23.8 s** |
+
+Three things worth carrying into a change plan:
+
+1. **It is an online operation.** Aurora reports a dedicated
+   `configuring-iam-database-auth` status rather than rebooting, and an established session
+   is not disturbed. No maintenance window is required for the change itself.
+2. **It is not instant, and the delay is asymmetric.** Enabling took ~24 s to take effect
+   here, disabling ~133 s. If you enable it and immediately test, you can get a `1045` and
+   wrongly conclude the change failed or your policy is wrong. Wait and retry before
+   debugging.
+3. **The API flag flips before behaviour changes.** During the transition,
+   `IAMDatabaseAuthenticationEnabled` and the observed connection behaviour disagreed for a
+   while. Treat a successful IAM connection, not the flag, as the signal that it is live.
+
+> The console's Modify screen calls the same `ModifyDBCluster` API, so these timings apply to
+> either route. Aurora is cluster-level; non-Aurora RDS is instance-level and was not tested.
+> Note the default is the **next maintenance window** unless you explicitly apply immediately.
+
+## 15. Not tested
 
 - **Databricks classic compute / instance profile.** Fully built and registered in the
   workspace, but this is a Free Edition workspace (serverless-only, 0 node types), so it

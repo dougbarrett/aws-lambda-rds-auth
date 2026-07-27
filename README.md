@@ -21,6 +21,24 @@ numbers, error strings, and failure modes throughout are observations, and anyth
 | [5. Databricks](docs/05-databricks.md) | Serverless vs classic compute, Unity Catalog credentials, networking, Spark executors |
 | [6. Troubleshooting](docs/06-troubleshooting.md) | Symptom-first lookup for every failure encountered |
 | [7. Test results](docs/07-test-results.md) | The evidence, with an explicit list of what was not proven |
+| [8. Console walkthrough](docs/08-console-walkthrough.md) | Enabling IAM auth on an **existing** database without Terraform |
+| [9. Terraform for existing infra](docs/09-terraform-existing-infra.md) | Brownfield: import, data sources, and managing only the IAM side of a cluster you do not own |
+
+## Greenfield or brownfield?
+
+Most teams arrive here with databases that already exist and already serve traffic.
+
+| Your situation | Start at |
+|---|---|
+| Building new infrastructure | [2. AWS setup](docs/02-aws-setup.md) |
+| Existing database, you use Terraform | [9. Terraform for existing infra](docs/09-terraform-existing-infra.md) |
+| Existing database, no Terraform | [8. Console walkthrough](docs/08-console-walkthrough.md) |
+| Just changing application code | [3. .NET](docs/03-dotnet-migration.md) / [4. Python](docs/04-python-migration.md) |
+
+Turning IAM auth on for an existing Aurora cluster was measured as an **online change**: no
+reboot, no dropped connections, effective about 24 seconds after the API call. It does not
+need a maintenance window — but it is not instant either, so do not test it the moment the
+apply returns.
 
 ## The short version
 
