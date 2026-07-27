@@ -1,0 +1,2 @@
+# boto3 is provided by the Lambda Python runtime already -- only pymysql needs bundling.
+PyMySQL>=1.1,<2

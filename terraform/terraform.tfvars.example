@@ -1,0 +1,9 @@
+region      = "us-east-1"
+name_prefix = "iam-auth-poc"
+
+# Replace with your laptop's public IP (curl ifconfig.me) for local .NET testing.
+# Add more CIDRs later for wherever the Lambda/Databricks pieces end up running from.
+allowed_cidr_blocks = ["203.0.113.10/32"]
+
+db_iam_username = "iam_demo_user"
+database_name   = "demo"

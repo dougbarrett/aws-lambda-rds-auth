@@ -1,0 +1,23 @@
+# Terraform state contains the generated master password reference, resource IDs, and
+# is machine-specific -- never commit it.
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfplan
+crash.log
+
+# Real values (your IP, role names) -- commit only terraform.tfvars.example
+terraform.tfvars
+*.auto.tfvars
+
+# Downloaded RDS CA bundle
+python/certs/
+
+# Build artifacts
+python/lambda_function/build/
+python/lambda_function/lambda.zip
+**/__pycache__/
+*.egg-info/
+dist/
+bin/
+obj/
