@@ -381,7 +381,43 @@ Three things worth carrying into a change plan:
 > either route. Aurora is cluster-level; non-Aurora RDS is instance-level and was not tested.
 > Note the default is the **next maintenance window** unless you explicitly apply immediately.
 
-## 15. Not tested
+## 15. Least privilege: a wildcard shortcut, and its correction
+
+Worth recording because the reasoning was wrong in an instructive way.
+
+While building the Terraform principal's policy, repeated single-action denials
+(`ec2:DescribeVpcAttribute`, then another, then another) were resolved by collapsing the
+reads into `ec2:Describe*`, `rds:Describe*`, `iam:Get*`, `iam:List*`, and later `s3:Get*`
+and `s3:List*`. The justification at the time was "read-only actions cannot escalate".
+
+**That justification does not hold.** Read access is not harmless access:
+
+| Wildcard used | What it actually granted |
+|---|---|
+| `s3:Get*` on `Resource: "*"` | Read of **every object in every bucket in the account** — a data-exfiltration path |
+| `iam:Get*` / `iam:List*` on `"*"` | Complete reconnaissance of roles, policies, trust relationships and attachments |
+| `ec2:Describe*` | Broad infrastructure inventory beyond anything the config touches |
+
+The policy was rewritten with **zero wildcard actions** and with resource scoping wherever
+the service supports it (S3 to `iam-auth-poc-*` buckets, IAM writes to project roles and
+policies, Lambda to project functions, Secrets Manager to `rds!*`, plus
+`iam:PassedToService` and `iam:AWSServiceName` conditions).
+
+**Verified:** `terraform plan` completes with exit 0, no drift and no `AccessDenied`, on the
+enumerated-only policy. Plan exercises the provider's read paths, which is exactly where the
+Describe calls live.
+
+Two constraints this surfaced:
+
+- **Enumerating costs iterations** — each missing action is one failed apply. That pressure
+  is what produced the wildcard shortcut in the first place. Running `terraform plan` after
+  tightening surfaces most gaps cheaply, without changing infrastructure.
+- **Managed policies cap at 6,144 characters.** The enumerated policy is ~6,026 — close
+  enough that further growth needs a second policy rather than a broader one.
+
+Guidance is in [AWS setup](02-aws-setup.md#do-not-wildcard-read-only-actions).
+
+## 16. Not tested
 
 - **Databricks classic compute / instance profile.** Fully built and registered in the
   workspace, but this is a Free Edition workspace (serverless-only, 0 node types), so it

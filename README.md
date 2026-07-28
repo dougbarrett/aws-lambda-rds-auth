@@ -23,6 +23,7 @@ numbers, error strings, and failure modes throughout are observations, and anyth
 | [7. Test results](docs/07-test-results.md) | The evidence, with an explicit list of what was not proven |
 | [8. Console walkthrough](docs/08-console-walkthrough.md) | Enabling IAM auth on an **existing** database without Terraform |
 | [9. Terraform for existing infra](docs/09-terraform-existing-infra.md) | Brownfield: import, data sources, and managing only the IAM side of a cluster you do not own |
+| [10. Beyond RDS](docs/10-other-aws-services.md) | S3, invoking Lambda, SES (and why SMTP cannot be made credential-free), and the reverse AWS→Databricks direction |
 
 ## Greenfield or brownfield?
 
@@ -90,6 +91,15 @@ The Terraform is a working reference deployment, not a module — read it, take 
 deployment, its own execution role), Databricks serverless, and Spark executors each minting
 their own token. All four operated on one shared dataset — Lambda wrote rows, Databricks read
 them and added its own, .NET read everything.
+
+One credential source was verified reaching **four** services with no per-service secret:
+S3, Lambda invoke, Aurora, and SES. The same was proven from a Databricks serverless job,
+where a scoping positive-control (`list_buckets -> AccessDenied`) confirms the credential
+cannot enumerate the account.
+
+**SES is the exception worth knowing before you plan:** SMTP credentials cannot be derived
+from temporary credentials, so the SMTP path **cannot** be made credential-free. Moving to
+the SES API is a prerequisite, and that is an application change.
 
 **Not verified**, and labelled throughout: Databricks *classic* compute with an instance
 profile (built and verified on the AWS side, but impossible to exercise on a serverless-only

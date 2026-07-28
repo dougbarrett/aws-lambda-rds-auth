@@ -442,13 +442,18 @@ reachability failures hang. If you are timing out, stop debugging IAM.
 Building a tight policy for the Terraform principal took **10 iterations** here. Do not
 run Terraform as the account root user.
 
+The finished policy is in
+[`terraform/policies/terraform-principal-least-privilege.json`](../terraform/policies/terraform-principal-least-privilege.json)
+— zero wildcard actions, resource-scoped wherever the service allows it. Replace
+`<ACCOUNT_ID>` and `<PREFIX>` and it is ready to attach.
+
 These are the permissions that were missed, in the order they broke the apply:
 
 | Permission | Why it is needed | Why it is missed |
 |---|---|---|
 | `iam:PassRole` | Creating an instance profile passes the role to it | Nothing in the config mentions passing a role |
 | `ec2:DescribeVpcAttribute` | Provider reads VPC attributes during planning | Not obviously implied by any resource you wrote |
-| `rds:Describe*`, `ec2:Describe*` | Refresh and plan on every resource | Enumerating individual Describe calls is a losing game — these are read-only with no escalation path, so wildcard them |
+| Individual `rds:Describe*` / `ec2:Describe*` calls | Refresh and plan on every resource | The provider reads far more than your config mentions. Enumerate them — see [Do not wildcard read-only actions](#do-not-wildcard-read-only-actions) |
 | KMS grant permissions | `storage_encrypted = true` | In a fresh region the `alias/aws/rds` alias can have a **null target key** until first use, so the failure looks like a broken alias rather than a missing permission |
 | `secretsmanager:CreateSecret` | `manage_master_user_password = true` | The secret is created by RDS on your behalf; scope it to `secret:rds!*` |
 | `sts:AssumeRole` | Role-chaining and validating assumable roles | |
@@ -456,6 +461,60 @@ These are the permissions that were missed, in the order they broke the apply:
 | `rds:FailoverDBCluster` | Only if you exercise failover from Terraform or scripts | |
 
 Deliberately **not** granted: `rds-db:connect`. It belongs on application roles only.
+
+### Do not wildcard read-only actions
+
+Reaching for `ec2:Describe*` or `s3:Get*` to stop the iteration cycle is tempting and
+wrong. "Read-only" is not the same as "harmless", and two of these are actively dangerous:
+
+| Wildcard | What it actually grants |
+|---|---|
+| `s3:Get*` on `Resource: "*"` | Read **every object in every bucket in the account** — a data-exfiltration path, not a convenience |
+| `iam:Get*` / `iam:List*` on `"*"` | Full reconnaissance of your identity configuration: roles, policies, trust relationships, attached permissions |
+| `ec2:Describe*` | Broad infrastructure inventory, including snapshots and images |
+| `kms:ReEncrypt*`, `kms:GenerateDataKey*` | Expands beyond the two or three operations actually required |
+
+Enumerate the actions instead. The policy in this project uses **zero wildcard actions**,
+and scopes resources wherever the service supports it:
+
+| Statement | Resource scope |
+|---|---|
+| S3 | `arn:aws:s3:::<prefix>-*` and `/*` — project buckets only, never `*` |
+| IAM role/instance-profile writes | `role/<prefix>-*`, `instance-profile/<prefix>-*` |
+| IAM policy writes | `policy/<prefix>-*` |
+| Lambda | `function:<prefix>-*` |
+| Secrets Manager | `secret:rds!*` (only the RDS-managed master secret) |
+| `iam:PassRole` | `role/<prefix>-*`, plus a `iam:PassedToService` condition |
+| `iam:CreateServiceLinkedRole` | conditioned on `iam:AWSServiceName` |
+
+### What is still broad, and why
+
+Being straight about the remaining `Resource: "*"` statements rather than implying the
+policy is fully locked down:
+
+| Statement | Still `*` because | Could be tightened further? |
+|---|---|---|
+| EC2 / RDS `Describe…` reads | These APIs do not support resource-level permissions | No — enumerate actions only |
+| `iam:GetRole`, `iam:GetPolicy`, … | Kept account-wide for provider refresh convenience | **Yes** — scope to `role/<prefix>-*` and `policy/<prefix>-*` |
+| EC2 networking writes | `CreateVpc` and friends cannot reference a resource that does not exist yet | Partially — tag-based conditions (`aws:RequestTag`) on create, resource ARNs on modify/delete |
+| RDS writes | Left broad here | **Yes** — `rds:CreateDBCluster` and friends accept `cluster:<prefix>-*` / `db:<prefix>-*` |
+| KMS | The AWS-managed `aws/rds` key id is not known until first use | **Yes** — add a `kms:ViaService` condition for `rds.<region>.amazonaws.com` |
+| `ses:SendEmail` | Left broad here | **Yes** — scope to the verified identity ARN |
+
+The actions are enumerated everywhere, which is the part that stops a "read-only" grant from
+becoming account-wide data access. The resource scoping above is the next increment, and on
+a production account it is worth doing — none of it was needed to make this project work,
+so none of it was verified here.
+
+Two practical notes from doing this:
+
+- **Enumerating costs iterations.** Each missing action surfaces as one failed apply. Budget
+  for that rather than reaching for a wildcard at the first denial. Run `terraform plan`
+  after tightening — it exercises the read paths and surfaces most gaps without changing
+  anything.
+- **Managed policies cap at 6,144 characters.** The enumerated policy here lands at ~6,026.
+  If you outgrow it, split into several policies attached to the same principal rather than
+  collapsing back to wildcards.
 
 ### Codify trust policies in IaC, not the CLI
 
