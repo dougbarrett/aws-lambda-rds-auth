@@ -536,6 +536,61 @@ module "rds_iam_auth" {
 The module deliberately does **not** create the database user. Nothing in Terraform can —
 see [What Terraform cannot do](#what-terraform-cannot-do).
 
+## The authoritative-block trap (it is not just IAM)
+
+The same failure shape shows up in several resources, and it is worth learning once because
+it fails **silently and later**, never at the moment you make the mistake.
+
+Some Terraform resources describe a set **authoritatively**: whatever is in the block becomes
+the complete set, and anything managed elsewhere is deleted on the next apply. The apply that
+deletes your rule usually has nothing to do with it, so the breakage surfaces at a distance
+from its cause.
+
+| Resource | Authoritative form | Additive form |
+|---|---|---|
+| IAM role policies | `aws_iam_role.managed_policy_arns`, `aws_iam_role_policy_attachments_exclusive` | `aws_iam_role_policy_attachment` |
+| Security groups | inline `ingress` / `egress` blocks on `aws_security_group` | `aws_vpc_security_group_ingress_rule` / `aws_security_group_rule` |
+
+**This bit us in this repo.** The Aurora security group uses inline `ingress` blocks. A
+separate `aws_security_group_rule` was added to let a new EC2 instance reach the database:
+
+```hcl
+# WRONG when the target security group uses inline ingress blocks.
+# Terraform creates this, then deletes it on the next apply of the group.
+resource "aws_security_group_rule" "aurora_from_ec2" {
+  type                     = "ingress"
+  from_port                = 3306
+  to_port                  = 3306
+  protocol                 = "tcp"
+  security_group_id        = aws_security_group.aurora.id
+  source_security_group_id = aws_security_group.app.id
+}
+```
+
+The instance timed out connecting to Aurora. The symptom pointed at IAM auth; the cause was
+that the rule had already been removed. The fix is to put every source in the inline block:
+
+```hcl
+ingress {
+  description = "MySQL from in-VPC compute"
+  from_port   = 3306
+  to_port     = 3306
+  protocol    = "tcp"
+  security_groups = concat(
+    [aws_security_group.lambda.id],
+    var.ec2_enabled ? [aws_security_group.ec2[0].id] : [],
+  )
+}
+```
+
+**Pick one style per security group and never mix them.** If the group is owned by another
+team and uses inline blocks, you cannot safely add a rule to it from your configuration —
+hand them the security group id and let them add it, exactly as with an authoritative IAM
+role below.
+
+Diagnostically: a connection **timeout** is a networking symptom, never an authentication
+one. See [Troubleshooting](06-troubleshooting.md).
+
 ## Attaching to roles you did not create
 
 `aws_iam_role_policy_attachment` is the only attachment mechanism that is safe against a

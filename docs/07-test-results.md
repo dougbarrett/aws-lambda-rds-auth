@@ -412,8 +412,23 @@ Two constraints this surfaced:
 - **Enumerating costs iterations** — each missing action is one failed apply. That pressure
   is what produced the wildcard shortcut in the first place. Running `terraform plan` after
   tightening surfaces most gaps cheaply, without changing infrastructure.
-- **Managed policies cap at 6,144 characters.** The enumerated policy is ~6,026 — close
-  enough that further growth needs a second policy rather than a broader one.
+- **Managed policies cap at 6,144 characters — and this was reached.** The enumerated policy
+  is ~6,026. Adding EC2 instance permissions for §17 exceeded the limit, and the fix was a
+  second managed policy on the same principal rather than a broader first one. The cap is a
+  prompt to split, not a reason to widen.
+
+### 15.1 The same trap in a different resource
+
+The security group carrying Aurora's ingress uses inline `ingress` blocks, which are
+**authoritative**: Terraform deletes any rule it does not see there. A separate
+`aws_security_group_rule` added to let an EC2 instance reach the database was created, then
+silently removed by the next unrelated apply.
+
+The symptom was a **connection timeout** from the instance, which reads like an auth or
+network-path problem. The cause was that the rule no longer existed. This is the same shape
+as `managed_policy_arns` vs `aws_iam_role_policy_attachment`, already documented one page
+earlier — and it was still walked into. Both are now covered in
+[Terraform for existing infrastructure](09-terraform-existing-infra.md#the-authoritative-block-trap-it-is-not-just-iam).
 
 Guidance is in [AWS setup](02-aws-setup.md#do-not-wildcard-read-only-actions).
 

@@ -512,9 +512,18 @@ Two practical notes from doing this:
   for that rather than reaching for a wildcard at the first denial. Run `terraform plan`
   after tightening — it exercises the read paths and surfaces most gaps without changing
   anything.
-- **Managed policies cap at 6,144 characters.** The enumerated policy here lands at ~6,026.
-  If you outgrow it, split into several policies attached to the same principal rather than
-  collapsing back to wildcards.
+- **Managed policies cap at 6,144 characters, and enumerating will get you there.** The
+  policy here lands at ~6,026 — and adding EC2 instance permissions later **exceeded the
+  limit for real**. The remedy is a second managed policy attached to the same principal,
+  not a broader first one:
+
+  | Policy | Covers |
+  |---|---|
+  | [`terraform-principal-least-privilege.json`](../terraform/policies/terraform-principal-least-privilege.json) | VPC, RDS, IAM, S3, KMS, Secrets Manager, Lambda, SES |
+  | [`terraform-principal-ec2-instances.json`](../terraform/policies/terraform-principal-ec2-instances.json) | EC2 instance lifecycle, split out when the first hit the cap |
+
+  A principal can hold multiple managed policies, so splitting costs nothing but a second
+  attachment. Treat the character limit as a prompt to split, never as a reason to widen.
 
 ### Codify trust policies in IaC, not the CLI
 
