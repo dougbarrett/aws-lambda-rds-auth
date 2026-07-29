@@ -33,12 +33,19 @@ resource "aws_security_group" "aurora" {
   # The Lambda runs inside this VPC, so it reaches the cluster over a private address and
   # is authorised by security group rather than by IP. A Lambda outside the VPC would
   # egress from the Lambda service's shared, non-fixed IPs, which cannot be allowlisted.
+  # Every source security group must be listed HERE. This resource uses inline ingress
+  # blocks, which are authoritative: Terraform deletes any rule it does not see in them, so
+  # a separate aws_security_group_rule pointing at this group is silently removed on the
+  # next apply. Same trap as managed_policy_arns vs aws_iam_role_policy_attachment.
   ingress {
-    description     = "MySQL from the in-VPC Lambda"
-    from_port       = 3306
-    to_port         = 3306
-    protocol        = "tcp"
-    security_groups = [aws_security_group.lambda.id]
+    description = "MySQL from in-VPC compute (Lambda, and the long-running EC2 test)"
+    from_port   = 3306
+    to_port     = 3306
+    protocol    = "tcp"
+    security_groups = concat(
+      [aws_security_group.lambda.id],
+      var.ec2_longrun_enabled ? [aws_security_group.ec2_longrun[0].id] : [],
+    )
   }
 
   egress {
